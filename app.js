@@ -8,7 +8,7 @@ const sections = [
     ['loss', '무게감소율', 'Weight Loss', '%'],
     ['yield', '로스팅 수율', 'Yield', '%']
   ]],
-  ['로스팅 구간', 'Roast Phases', '투입 기준 경과시간을 분:초 또는 초로 입력하세요. / Enter elapsed time as m:ss or seconds.', [
+  ['로스팅 구간', 'Roast Phases', '투입 기준 경과시간을 분과 초에 나누어 입력하세요. / Enter elapsed minutes and seconds.', [
     ['yp', '옐로우 포인트', 'Yellow Point (YP)', '', '3:00', 'time'],
     ['fc', '1차 크랙 시작', 'First Crack (1C)', '', '6:30', 'time'],
     ['drop', '배출', 'Drop', '', '8:00', 'time']
@@ -25,17 +25,17 @@ const sections = [
     ['tdrop', '배출 온도', 'Drop Temp.', '°C', 195]
   ], [
     ['deltaTemp', '발현 온도 상승량', 'Development Temp. Rise', '°C'],
-    ['devRor', '발현 평균 RoR', 'Development Avg. RoR', '°C/min']
+    ['devRor30', '발현 평균 RoR (30초)', 'Development Avg. RoR (30 sec)', '°C/30sec']
   ]],
-  ['측정 구간 온도상승률', 'Rate of Rise', '두 측정 시점을 같은 기준에서 입력하세요. / Use the same time origin for both readings.', [
-    ['rStart', '측정 시작 시점', 'Start Time (m:ss or s)', '', '0:00', 'time'],
-    ['rEnd', '측정 종료 시점', 'End Time (m:ss or s)', '', '0:30', 'time'],
+  ['측정 구간 온도상승률', 'Rate of Rise', '두 측정 시점을 같은 기준에서 분과 초로 입력하세요. / Use the same time origin for both readings.', [
+    ['rStart', '측정 시작 시점', 'Start Time', '', '0:00', 'time'],
+    ['rEnd', '측정 종료 시점', 'End Time', '', '0:30', 'time'],
     ['tStart', '측정 시작 온도', 'Start Temp.', '°C', 160],
     ['tEnd', '측정 종료 온도', 'End Temp.', '°C', 166]
   ], [
-    ['ror', '구간 평균 RoR', 'Interval Avg. RoR', '°C/min']
+    ['ror30', '구간 평균 RoR (30초)', 'Interval Avg. RoR (30 sec)', '°C/30sec']
   ]],
-  ['색도', 'Roast Color', '', [
+  ['색도', 'Roast Color', 'Agtron Gourmet 색도 기준의 근사 배전도입니다. 홀빈은 표면 색도 참고용이며 분쇄 원두 색도를 배전도 판단에 활용하세요. / Approximate Agtron Gourmet color classes; WB indicates surface color.', [
     ['wb', '홀빈 색도', 'Whole Bean (WB)', '', 60.2, 'nonnegative'],
     ['gb', '분쇄 원두 색도', 'Ground Bean (GB)', '', 76.5, 'nonnegative']
   ], [
@@ -63,7 +63,7 @@ function parse(raw, kind) {
   if (!value) return {};
   if (kind === 'time' && value.includes(':')) {
     const match = /^(\d+):([0-5]\d(?:\.\d)?)$/.exec(value);
-    if (!match) return { error: '분:초 형식으로 입력하세요. / Use m:ss or m:ss.d.' };
+    if (!match) return { error: '분은 0 이상의 정수, 초는 0~59.9로 입력하세요. / Use whole minutes and seconds from 0 to 59.9.' };
     const seconds = Number(match[1]) * 60 + Number(match[2]);
     return Number.isSafeInteger(Math.round(seconds * 10))
       ? { value: seconds } : { error: '시간 범위를 확인하세요. / Time is out of range.' };
@@ -110,9 +110,9 @@ function calculate(raw) {
   if (has('yp', 'fc', 'drop')) results.maillardRatio = results.maillard / drop * 100;
   if (has('tfc', 'tdrop')) {
     results.deltaTemp = tdrop - tfc;
-    if (results.dt !== undefined) results.devRor = results.deltaTemp / results.dt * 60;
+    if (results.dt !== undefined) results.devRor30 = results.deltaTemp / results.dt * 30;
   }
-  if (has('rStart', 'rEnd', 'tStart', 'tEnd')) results.ror = (tEnd - tStart) / (rEnd - rStart) * 60;
+  if (has('rStart', 'rEnd', 'tStart', 'tEnd')) results.ror30 = (tEnd - tStart) / (rEnd - rStart) * 30;
   if (has('wb', 'gb')) results.color = gb - wb;
   if (has('vg', 'vr')) results.volume = (vr - vg) / vg * 100;
   if (has('wg', 'vg')) results.greenDensity = wg / vg;
@@ -121,6 +121,19 @@ function calculate(raw) {
     results.densityLoss = (results.greenDensity - results.roastDensity) / results.greenDensity * 100;
   }
   return { errors, results };
+}
+
+// Classify by the nearest Agtron Gourmet reference tile.
+function roastDegree(raw) {
+  const { value } = parse(raw, 'nonnegative');
+  if (value === undefined) return '';
+  if (value < 20 || value >= 100) return '범위 밖 / Outside reference range';
+  const classes = [
+    [90, 'Extremely Light'], [80, 'Very Light'], [70, 'Light'],
+    [60, 'Medium Light'], [50, 'Medium'], [40, 'Medium Dark'],
+    [30, 'Dark'], [20, 'Extremely Dark']
+  ];
+  return classes.find(([minimum]) => value >= minimum)[1];
 }
 
 function format(value, digits = 1) {
@@ -150,9 +163,27 @@ function init() {
       ${hint ? `<p class="hint">${hint}</p>` : ''}
       <div class="fields">${inputs.map(([id, name, english, unit, example, kind]) => `
         <div class="field">
+          ${kind === 'time' ? `
+          <div class="time-label" id="label-${id}">${name}<small lang="en">${english}</small></div>
+          <div class="time-inputs" role="group" aria-labelledby="label-${id}">
+            <label for="${id}-min">분 / min
+              <input id="${id}-min" type="text" inputmode="numeric" placeholder="0"
+                aria-labelledby="label-${id} unit-${id}-min" aria-describedby="error-${id}" maxlength="15">
+              <span id="unit-${id}-min" hidden>분 / minutes</span>
+            </label>
+            <span class="time-separator" aria-hidden="true">:</span>
+            <label for="${id}-sec">초 / sec
+              <input id="${id}-sec" type="text" inputmode="decimal" placeholder="00"
+                aria-labelledby="label-${id} unit-${id}-sec" aria-describedby="error-${id}" maxlength="4">
+              <span id="unit-${id}-sec" hidden>초 / seconds</span>
+            </label>
+          </div>` : `
           <label for="${id}">${name}${unit ? ` (${unit})` : ''}<small lang="en">${english}</small></label>
-          <input id="${id}" type="text" inputmode="${kind === 'time' || !kind ? 'text' : 'decimal'}"
-            placeholder="${example}" aria-describedby="error-${id}" maxlength="20">
+          <div class="${id === 'wb' || id === 'gb' ? 'color-input' : ''}">
+            <input id="${id}" type="text" inputmode="decimal"
+              placeholder="${example}" aria-describedby="error-${id}" maxlength="20">
+            ${id === 'wb' || id === 'gb' ? `<output class="roast-degree" id="degree-${id}" for="${id}">—</output>` : ''}
+          </div>`}
           <p class="error" id="error-${id}" hidden></p>
         </div>`).join('')}</div>
       <dl class="results">${outputs.map(([id, name, english]) => `
@@ -160,19 +191,41 @@ function init() {
       ${i === 1 ? graph : ''}
     </section>`).join('');
 
-  const read = () => Object.fromEntries(fields.map(([id]) => [id, byId(id).value]));
+  const read = () => Object.fromEntries(fields.map(([id, , , , , kind]) => {
+    if (kind !== 'time') return [id, byId(id).value];
+    const minutes = byId(`${id}-min`).value.trim();
+    const seconds = byId(`${id}-sec`).value.trim().replace(',', '.');
+    if (!minutes && !seconds) return [id, ''];
+    const normalizedSeconds = /^(?:\d|\d\.\d)$/.test(seconds) ? '0' + seconds : seconds;
+    return [id, `${minutes || '0'}:${normalizedSeconds || '00'}`];
+  }));
   const fill = data => {
-    for (const [id] of fields) byId(id).value = typeof data[id] === 'string' ? data[id] : '';
+    for (const [id, , , , , kind] of fields) {
+      const raw = typeof data[id] === 'string' ? data[id] : '';
+      if (kind !== 'time') {
+        byId(id).value = raw;
+        continue;
+      }
+      const { value } = parse(raw, 'time');
+      const tenths = value === undefined ? undefined : Math.round(value * 10);
+      byId(`${id}-min`).value = tenths === undefined ? '' : String(Math.floor(tenths / 600));
+      byId(`${id}-sec`).value = tenths === undefined ? '' : String(tenths % 600 / 10).padStart(2, '0');
+    }
   };
   const withUnit = (value, unit, digits) => `${format(value, digits)}${unit ? ' ' + unit : ''}`;
 
   function render() {
-    const { errors, results } = calculate(read());
-    for (const [id] of fields) {
+    const data = read();
+    const { errors, results } = calculate(data);
+    for (const id of ['wb', 'gb']) {
+      byId(`degree-${id}`).textContent = roastDegree(data[id]) || '—';
+    }
+    for (const [id, , , , , kind] of fields) {
       const message = byId(`error-${id}`);
       message.textContent = errors[id] || '';
       message.hidden = !errors[id];
-      byId(id).setAttribute('aria-invalid', String(Boolean(errors[id])));
+      const inputIds = kind === 'time' ? [`${id}-min`, `${id}-sec`] : [id];
+      for (const inputId of inputIds) byId(inputId).setAttribute('aria-invalid', String(Boolean(errors[id])));
     }
     for (const [id, , , unit, digits] of metrics) {
       byId(`result-${id}`).textContent = results[id] === undefined ? '—' : withUnit(results[id], unit, digits);
@@ -225,7 +278,7 @@ function init() {
       const preview = [
         ['loss', '무게감소율 / Weight Loss', '%'],
         ['dtr', 'DTR', '%'],
-        ['ror', 'RoR', '°C/min'],
+        ['ror30', 'RoR', '°C/30sec'],
         ['deltaTemp', 'ΔT', '°C'],
         ['color', 'GB − WB', ''],
         ['volume', '부피증가율 / Volume Expansion', '%']
@@ -312,5 +365,5 @@ function init() {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { calculate, format, parse };
+if (typeof module !== 'undefined') module.exports = { calculate, format, parse, roastDegree };
 if (typeof document !== 'undefined') init();

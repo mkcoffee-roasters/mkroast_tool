@@ -22,7 +22,14 @@ h2 { margin: 0 0 .8rem; font-size: 1.25rem; letter-spacing: -.025em; }
 h2 small, .hint, .field small, .intro small { color: #555; }
 .hint { font-size: .875rem; margin: 0 0 .75rem; }
 .fields, .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.field label { display: block; font-size: .875rem; font-weight: 700; }
+.field label, .time-label { display: block; font-size: .875rem; font-weight: 700; }
+.time-inputs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: .25rem; margin-top: .25rem; }
+.time-inputs label { min-width: 0; font-size: .75rem; }
+.time-inputs input { min-width: 0; padding-inline: .35rem; }
+.time-separator { align-self: end; line-height: 2.8rem; font-weight: 700; }
+.color-input { display: flex; align-items: center; gap: .4rem; }
+.color-input input { flex: 1 1 4rem; min-width: 0; }
+.roast-degree { flex: 0 1 auto; font-size: .8rem; font-weight: 700; overflow-wrap: anywhere; }
 input, textarea { font: inherit; color: inherit; background: #fafafa; border: 1px solid #777; border-radius: 0; width: 100%; min-height: 2.8rem; padding: .5rem; }
 input { margin-top: .25rem; }
 [aria-invalid="true"] { border: 2px solid #111; }
